@@ -1,4 +1,5 @@
 target/
 pkg/
+pkg-release/
 node_modules/
 *.log

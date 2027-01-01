@@ -109,6 +109,8 @@ browser console every ~2 s; release builds are quiet.
 wasm-pack build --target web --release --out-dir pkg
 ```
 
+The release build is a ~236 KB wasm module.
+
 ## Attribution
 
 Protocol implementation is derived from [webtor-rs](https://github.com/webtor-rs/webtor)
