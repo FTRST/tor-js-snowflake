@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>snowflake-wasm smoke test</title>
+<body>
+<pre id="log">starting…</pre>
+<script type="module">
+import init, { SnowflakeDialer } from './pkg/snowflake_wasm.js';
+
+const log = (m) => { document.getElementById('log').textContent += '\n' + m; console.log('[smoke]', m); };
+window.__result = { status: 'running', log: [] };
+const push = (m) => { window.__result.log.push(m); log(m); };
+
+// Minimal TLS 1.2 ClientHello (no extensions) so the Snowflake bridge answers
+// with a ServerHello or alert — proving bytes flow over the pipe.
+function clientHello() {
+  const rnd = crypto.getRandomValues(new Uint8Array(32));
+  const ciphers = [0x13, 0x01, 0x13, 0x02, 0x13, 0x03, 0xc0, 0x2b, 0xc0, 0x2f, 0x00, 0x9c, 0x00, 0x2f];
+  const body = [
+    0x03, 0x03,                       // version TLS 1.2
+    ...rnd,                           // random
+    0x00,                             // session id length
+    (ciphers.length >> 8) & 0xff, ciphers.length & 0xff, ...ciphers,
+    0x01, 0x00,                       // compression methods: null
+    0x00, 0x00,                       // extensions length: 0
+  ];
+  const hs = [0x01, (body.length >> 16) & 0xff, (body.length >> 8) & 0xff, body.length & 0xff, ...body];
+  const rec = [0x16, 0x03, 0x01, (hs.length >> 8) & 0xff, hs.length & 0xff, ...hs];
+  return new Uint8Array(rec);
+}
+
+try {
+  await init();
+  push('wasm initialized');
+  const dialer = new SnowflakeDialer();
+  dialer.set_broker_url('https://snowflake-broker.torproject.net/');
+  dialer.set_fingerprint('2B280B23E1107BB62ABFC40DDCC8824814F80A72');
+  const t0 = performance.now();
+  push('dialing…');
+  const pipe = await dialer.dial();
+  push(`dial ok in ${Math.round(performance.now() - t0)} ms`);
+
+  const ch = clientHello();
+  const n = await pipe.write(ch);
+  push(`wrote ${n} bytes of TLS ClientHello`);
+
+  const first = await pipe.read(64);
+  const hex = Array.from(first).map(b => b.toString(16).padStart(2, '0')).join(' ');
+  push(`first bytes (${first.length}): ${hex}`);
+  window.__result.status = 'done';
+  window.__result.hex = hex;
+  window.__result.isTls = first.length >= 2 && (first[0] === 0x16 || first[0] === 0x15) && first[1] === 0x03;
+  pipe.close();
+} catch (e) {
+  window.__result.status = 'error';
+  window.__result.error = String(e);
+  push('ERROR: ' + e);
+}
+</script>
+</body>

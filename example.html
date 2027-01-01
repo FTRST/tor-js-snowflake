@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>tor-js + Snowflake e2e</title>
+<body>
+<pre id="log">starting…</pre>
+<script type="module">
+import { TorClient, Log } from '../tor-js/dist/entryPoints/wasm-base64/index.js';
+import { createSnowflakeDialer, SNOWFLAKE_BRIDGE_LINE } from './js/tor-js-snowflake.js';
+
+window.__e2e = { status: 'running', log: [] };
+const push = (m) => {
+  window.__e2e.log.push(m);
+  if (window.__e2e.log.length > 50000) window.__e2e.log.shift();
+  const el = document.getElementById('log');
+  el.textContent = window.__e2e.log.slice(-80).join('\n');
+  console.log('[e2e]', m);
+};
+
+try {
+  push('creating snowflake dialer…');
+  const rawDialer = await createSnowflakeDialer();
+  const wrapPipe = (pipe) => {
+    let rx = 0;
+    let tx = 0;
+    const t0 = performance.now();
+    let lastLog = 0;
+    const maybeLog = () => {
+      const now = performance.now();
+      if (now - lastLog > 2000) {
+        lastLog = now;
+        push(`pipe t=${Math.round(now - t0)}ms rx=${rx} tx=${tx}`);
+      }
+    };
+    return {
+      async read(n) {
+        const c = await pipe.read(n);
+        if (c.length) { rx += c.length; maybeLog(); }
+        return c;
+      },
+      async write(chunk) {
+        tx += chunk.length;
+        maybeLog();
+        return pipe.write(chunk);
+      },
+      closeWrite: () => pipe.closeWrite(),
+      close: () => pipe.close(),
+    };
+  };
+  const snowflake = {
+    dial: async () => {
+      const t = performance.now();
+      push(`dial() called (pool: ${JSON.stringify(rawDialer.stats)})`);
+      try {
+        const pipe = await rawDialer.dial();
+        push(`dial() resolved in ${Math.round(performance.now() - t)} ms`);
+        return wrapPipe(pipe);
+      } catch (e) {
+        push(`dial() rejected in ${Math.round(performance.now() - t)} ms: ${e}`);
+        throw e;
+      }
+    },
+    close: () => rawDialer.close(),
+  };
+  push('snowflake dialer ready');
+
+  const client = new TorClient({
+    snowflake,
+    bridges: [SNOWFLAKE_BRIDGE_LINE],
+    logLevel: 'debug',
+    log: new Log({ rawLog: (...a) => push(a.join(' ')) }),
+  });
+
+  push('TorClient created; waiting for bootstrap over Snowflake…');
+  await client.ready();
+  push('bootstrap ready');
+
+  const t0 = performance.now();
+  const res = await client.fetch('https://check.torproject.org/api/ip');
+  const body = await res.text();
+  push(`fetch (${Math.round(performance.now() - t0)} ms): ${body}`);
+  window.__e2e.status = 'done';
+  window.__e2e.body = body;
+  client.close();
+} catch (e) {
+  window.__e2e.status = 'error';
+  window.__e2e.error = String(e);
+  push('ERROR: ' + e);
+}
+</script>
+</body>
