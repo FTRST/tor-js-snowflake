@@ -152,10 +152,12 @@ fn push_queue(queue: &Rc<RefCell<RxQueue>>, chunk: Vec<u8>) {
 }
 
 fn finish_queue(queue: &Rc<RefCell<RxQueue>>, eof: bool, error: Option<String>) {
-    if let Some(err) = &error {
-        web_sys::console::log_1(&JsValue::from_str(&format!("PIPE error: {err}")));
-    } else if eof {
-        web_sys::console::log_1(&JsValue::from_str("PIPE eof"));
+    if cfg!(debug_assertions) {
+        if let Some(err) = &error {
+            web_sys::console::log_1(&JsValue::from_str(&format!("PIPE error: {err}")));
+        } else if eof {
+            web_sys::console::log_1(&JsValue::from_str("PIPE eof"));
+        }
     }
     let waker = queue.borrow_mut().finish(eof, error);
     if let Some(w) = waker {
@@ -403,7 +405,7 @@ fn spawn_pump(
                     })
                     .await;
                     ticks += 1;
-                    if ticks % 40 == 0 {
+                    if cfg!(debug_assertions) && ticks % 40 == 0 {
                         let qdepth = queue.borrow().chunks.len();
                         let msg = format!(
                             "PIPE stats rx={} tx={} queue_chunks={} write_closed={}",

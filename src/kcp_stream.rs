@@ -496,7 +496,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for KcpStream<S> {
         }
 
         self.stats_ticks = self.stats_ticks.wrapping_add(1);
-        if self.stats_ticks % 40 == 0 {
+        if cfg!(debug_assertions) && self.stats_ticks % 40 == 0 {
             let msg = format!(
                 "KCP stats wait_snd={} rmt_wnd={} snd_wnd={} rcv_wnd={} mss={} dead={} pending_packets={}",
                 self.kcp.wait_snd(),
